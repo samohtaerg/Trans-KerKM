@@ -6,6 +6,8 @@ Implementation for the paper **"Kernel-Weighted Survival Estimation via Cross-Do
 
 ## Requirements
 
+The demo and the TCGA analysis use
+
 ```
 numpy==2.0.2
 scikit-learn==1.6.1
@@ -13,6 +15,8 @@ scipy==1.13.1
 lifelines==0.30.0
 pandas==2.2.2
 ```
+
+The simulation pins its own versions in `Simulation/requirements.txt`.
 
 ---
 
@@ -28,7 +32,7 @@ We provide a self-contained demo that runs **one replicate** (single random seed
 
 ```bash
 pip install numpy scipy scikit-learn lifelines
-python demo/trans_kerkm_demo.py
+python demo/trans_kerkm_demo_py.py
 ```
 
 **Expected runtime:** under 60 seconds. 
@@ -51,25 +55,64 @@ Target-Cox                    0.6108
 ---
 ## Simulation
 
-Three scripts reproduce the simulation settings in Section 4 of the paper:
+`Simulation/` reproduces Figure 9a–e (Section 4 of the paper).
 
-Edit the `USER CONFIGURATION` block at the top of each script before running:
+### Settings
 
-```python
-# ============================================================
-# USER CONFIGURATION — edit these before running
-# ============================================================
-OUTPUT_DIR = ""             #  where result JSONs are saved
-DATA_TYPE  = ""             # "balanced" or "unbalanced"
-# ============================================================
+Every setting has five latent groups, n_source = 2000, an independent test set of 1000 patients, and 100 replicates. The source always contains the five groups in equal shares; the target and test samples are either *balanced* (equal shares) or *unbalanced* (shares 0.5, 0.2, 0.3, 0, 0).
+
+| Setting | Figure | Target/test mixture | Varied parameter | n_target |
+|---|---|---|---|---|
+| 1  | 9a | balanced   | target sample size, 50 to 1600 | varied |
+| 2a | 9b | balanced   | signal level ℓ = 0, …, 7 | 50 |
+| 2b | 9c | unbalanced | signal level ℓ = 0, …, 7 | 50 |
+| 3a | 9d | balanced   | feature separation γ = 0, 0.25, …, 2 | 50 |
+| 3b | 9e | unbalanced | feature separation γ = 0, 0.25, …, 2 | 50 |
+
+Within group g, X ~ N(μ_g, diag(sd_g²)), the event time follows a Cox model with baseline hazard h0_g and coefficients β_g, and censoring is C ~ Exp(θ) with one θ for all groups, calibrated so that the balanced population has 10% expected censoring. Settings 1 and 3 use group means μ0 + γΔ_g with a common SD (Setting 1: γ = 0.25). Setting 2 uses fixed separated means with group-specific SDs, and the second coefficient of β_g grows with ℓ. All values are in `Simulation/settings.py`.
+
+### Methods
+
+- **Trans-KerKM**: kernel-weighted Kaplan–Meier on target + source; source units are down-weighted by λ.
+- **Target-KerKM**: the same estimator on the target sample only (λ = ∞).
+- **Pooled-Cox**: Cox model on target + source.
+- **Target-Cox**: Cox model on the target sample only.
+
+The kernel methods predict the restricted mean survival time up to the largest target training time, after standardizing covariates with the target training mean and SD. σ ∈ {0.1, 0.32, 1, 3.2, 10} and λ ∈ {1, 3.2, 10, 32, 100, ∞} are chosen by 5-fold cross-validation on the target sample. All methods are scored by the C-index on the test set.
+
+### Run
+
+Create the environment once:
+
+```bash
+python3 -m venv /scratch/<user>/venvs/kerkm_sim
+/scratch/<user>/venvs/kerkm_sim/bin/pip install -r Simulation/requirements.txt
 ```
 
-- `Target_Size.py`: uses `DATA_TYPE = "balanced"` (Setting 1).
-- `Signal_Level.py`: set `DATA_TYPE = "balanced"` for Setting 2a, `"unbalanced"` for Setting 2b.
-- `Feature_Separation.py`: set `DATA_TYPE = "balanced"` for Setting 3a, `"unbalanced"` for Setting 3b.
+Set `ACCOUNT`, `PY` and `OUT` at the top of `Simulation/hpc/run_all.sh`, then
 
-Run the corresponding script as a SLURM array job to reproduce all 100 seeds.
+```bash
+bash Simulation/hpc/run_all.sh
+```
 
+This submits one SLURM array per setting (replicates 0–99) and a final job that writes the summary tables and figures. Each replicate takes under a minute on one core.
+
+Without SLURM:
+
+```bash
+for S in S1 S2a S2b S3a S3b; do for r in $(seq 0 99); do
+  python Simulation/run.py --setting $S --rep $r --out results
+done; done
+python Simulation/summarize.py --out results
+```
+
+### Output
+
+- `results/raw/<setting>/rep_<r>.json`: test C-index of each method, selected (σ, λ), θ and censoring rates, for every level.
+- `results/summary/`: `cindex_summary.csv` (mean, SD, Monte Carlo SE), `paired_differences.csv` (Trans-KerKM minus each competitor), `censoring.csv`, `selected_params.csv`.
+- `results/figures/fig9{a..e}_<setting>.pdf|png`: error bars are Monte Carlo standard errors.
+
+The code that produced the figures in the earlier version of the paper is kept under the git tag `original-simulation`.
 
 ## TCGA 
 
