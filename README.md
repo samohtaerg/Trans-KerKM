@@ -55,7 +55,7 @@ Target-Cox                    0.6108
 ---
 ## Simulation
 
-Section 5 presents the five simulation designs in Figure 8a–e. The [formal simulation code used for the manuscript](https://github.com/samohtaerg/Trans-KerKM/tree/7d4abf2c73d845fb37758ea0ceec38a59b385629) is archived on GitHub. The `Simulation/` directory contains the current implementation.
+The [simulation code](Simulation/) implements the five designs in Section 5 (Figure 8a–e).
 
 ### Settings
 
@@ -111,8 +111,6 @@ python Simulation/summarize.py --out results
 - `results/raw/<setting>/rep_<r>.json`: test C-index of each method, selected (σ, λ), θ and censoring rates, for every level.
 - `results/summary/`: `cindex_summary.csv` (mean, SD, Monte Carlo SE), `paired_differences.csv` (Trans-KerKM minus each competitor), `censoring.csv`, `selected_params.csv`.
 - `results/figures/fig9{a..e}_<setting>.pdf|png`: Figure 8 panels retain the original `fig9` filenames. Error bars are Monte Carlo standard errors.
-
-The code that produced the figures in the earlier version of the paper is kept under the git tag `original-simulation`.
 
 ## TCGA
 
