@@ -19,9 +19,10 @@ from matplotlib.ticker import FixedLocator, FormatStrFormatter, NullLocator
 from settings import SETTINGS
 
 METHODS = ["Trans-KerKM", "Target-KerKM", "Pooled-Cox", "Target-Cox"]
-STYLE = {"Target-Cox": ("C0", "o"), "Pooled-Cox": ("C1", "s"),      # colors/markers of the
-         "Trans-KerKM": ("C2", "^"), "Target-KerKM": ("C3", "D")}   # original figures
-XLABEL = {"n_target": "Target Sample Size", "ell": "Signal Level", "gamma": "Feature Separation Factor"}
+STYLE = {"Target-Cox": ("#2878B5", "o"), "Pooled-Cox": ("#9AC9DB", "s"),
+         "Trans-KerKM": ("#C82423", "^"), "Target-KerKM": ("#F8AC8C", "D")}
+XLABEL = {"n_target": r"Target sample size $n_T$", "ell": r"Signal level $\ell$",
+          "gamma": r"Feature separation $\gamma$"}
 TITLE = {"S1": "Model Performance Across Target Sample Sizes (balanced)",
          "S2a": "Model Performance Across Signal Levels (balanced)",
          "S2b": "Model Performance Across Signal Levels (imbalanced)",
