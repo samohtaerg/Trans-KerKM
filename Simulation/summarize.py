@@ -1,4 +1,4 @@
-"""Summary tables and Figure 9a-e from RESULTS_DIR/raw.
+"""Summary tables and Figure 8a-e from RESULTS_DIR/raw.
 
     python Simulation/summarize.py --out RESULTS_DIR
 
@@ -24,9 +24,9 @@ STYLE = {"Target-Cox": ("C0", "o"), "Pooled-Cox": ("C1", "s"),      # colors/mar
 XLABEL = {"n_target": "Target Sample Size", "ell": "Signal Level", "gamma": "Feature Separation Factor"}
 TITLE = {"S1": "Model Performance Across Target Sample Sizes (balanced)",
          "S2a": "Model Performance Across Signal Levels (balanced)",
-         "S2b": "Model Performance Across Signal Levels (unbalanced)",
+         "S2b": "Model Performance Across Signal Levels (imbalanced)",
          "S3a": "Model Performance Across Feature Group Separation (balanced)",
-         "S3b": "Model Performance Across Feature Group Separation (unbalanced)"}
+         "S3b": "Model Performance Across Feature Group Separation (imbalanced)"}
 
 
 def load(out):

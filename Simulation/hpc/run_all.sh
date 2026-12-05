@@ -1,5 +1,5 @@
 #!/bin/bash
-# Submit all simulations, then the summary job that writes the tables and Figure 9a-e.
+# Submit all simulations, then the summary job that writes the tables and the five simulation panels.
 #   bash Simulation/hpc/run_all.sh
 set -euo pipefail
 

@@ -15,18 +15,15 @@ trans_kerkm_demo.py
 -------------------
 Self-contained demo of the Trans-KerKM estimator.
 
-This script is a simplified, single-run version of the full HPC experiment
-(Setting 2b: signal level sweep, imbalanced target mixture).
-All core functions are copied verbatim from Model: Trans-KerKM, with one
-exception: the np.repeat data-augmentation block inside
+This example uses an imbalanced target mixture and subgroup-specific censoring.
 
 Fixed setup:
   - 5 latent subgroups
-  - distribution_type = "separate"  (as in HPC experiments)
-  - data_type        = "unbalanced" (target_mix = [0.5, 0.2, 0.3, 0, 0])
+  - distribution_type = "separate"
+  - data_type        = "imbalanced" (target_mix = [0.5, 0.2, 0.3, 0, 0])
   - signal_level     = 4
-  - n_source         = 2000, n_train_target = 50, n_test_target = 500
-  - 3-fold CV on a 2x2 (sigma, lambda) log-scale grid
+  - n_source         = 1000, n_train_target = 50, n_test_target = 500
+  - 3-fold CV on a 2x2 (sigma, lambda) grid
   - Random seed = 2026
 
 Output:
@@ -35,7 +32,7 @@ Output:
 """
 
 # Uncomment the line below if running in Google Colab or a fresh environment:
-!pip install numpy scipy scikit-learn lifelines
+# !pip install numpy pandas scipy scikit-learn lifelines
 
 import numpy as np
 import pandas as pd
@@ -495,9 +492,6 @@ def generate_multigroup_data(n_source=1000, n_target=200, n_groups=5,
                              signal_level=None, seed=111):
     """Generate multi-group survival data for transfer learning experiments.
 
-    Copied verbatim from Model: Trans-KerKM. See paper Section 4.1 for the
-    full specification of the latent subgroup model.
-
     Each subgroup g follows a Cox model:
         h_g(t | X) = h_{0,g}(t) exp(X^T beta_g)
     with X | G=g ~ N(mu_g, diag(sigma_g^2)) and
@@ -514,7 +508,7 @@ def generate_multigroup_data(n_source=1000, n_target=200, n_groups=5,
         "separate", "overlap", "complete_overlap", or "pointtwentyfive".
     data_type : str
         "balanced": target_mix = source_mix = [0.2]*5.
-        "unbalanced": target_mix = [0.5, 0.2, 0.3, 0, 0] (Setting 2b).
+        "imbalanced": target_mix = [0.5, 0.2, 0.3, 0, 0] (Setting 2b).
     signal_level : int in [0, 7]
         Controls spread of second-covariate coefficients beta_{g,2}.
         At level l: beta_{g,2} in linspace(0.1, 0.1 + 0.2*l, 5).
@@ -543,7 +537,7 @@ def generate_multigroup_data(n_source=1000, n_target=200, n_groups=5,
     if data_type == "balanced":
         source_mix = [0.2, 0.2, 0.2, 0.2, 0.2]
         target_mix = [0.2, 0.2, 0.2, 0.2, 0.2]
-    elif data_type == "unbalanced":
+    elif data_type in ("imbalanced", "unbalanced"):
         source_mix = [0.2, 0.2, 0.2, 0.2, 0.2]
         target_mix = [0.5, 0.2, 0.3, 0, 0]
     else:
@@ -727,7 +721,7 @@ if __name__ == "__main__":
 
     SIGNAL_LEVEL   = 4
     DISTRIBUTION   = "separate"
-    DATA_TYPE      = "unbalanced"
+    DATA_TYPE      = "imbalanced"
     N_SOURCE       = 1000
     N_TRAIN_TARGET = 50
     N_TEST_TARGET  = 500
@@ -739,7 +733,7 @@ if __name__ == "__main__":
     print("=" * 60)
     print("Trans-KerKM Demo")
     print("=" * 60)
-    print(f"  Setting        : 2b (signal level sweep, imbalanced)")
+    print("  Target mixture : imbalanced")
     print(f"  distribution   : {DISTRIBUTION}")
     print(f"  data_type      : {DATA_TYPE}  "
           f"(target_mix = [0.5, 0.2, 0.3, 0, 0])")
@@ -795,6 +789,5 @@ if __name__ == "__main__":
     print("=" * 60)
     print(f"\nTotal runtime: {elapsed:.1f}s")
     print()
-    print("Note: Single-run result (seed=2025), 2x2 parameter grid.")
-    print("See paper Section 4 for full Monte Carlo results (100 replicates,")
-    print("5x5 grid, 5-fold CV).")
+    print(f"Single-run result (seed={SEED}), 2x2 parameter grid.")
+    print("See Section 5 of the paper for the full simulation study.")

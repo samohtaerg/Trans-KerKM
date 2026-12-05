@@ -1,11 +1,12 @@
-"""The five simulation settings (Figure 9a-e)."""
+"""The five simulation settings (Figure 8a-e)."""
 import numpy as np
 
 from dgp import DGP
 
 SEED = 20261108
 N_SOURCE, N_TARGET, N_TEST = 2000, 50, 1000
-MIX = {"balanced": (0.2, 0.2, 0.2, 0.2, 0.2), "unbalanced": (0.5, 0.2, 0.3, 0.0, 0.0)}
+MIX = {"balanced": (0.2, 0.2, 0.2, 0.2, 0.2), "imbalanced": (0.5, 0.2, 0.3, 0.0, 0.0)}
+MIX["unbalanced"] = MIX["imbalanced"]  # Input spelling used by earlier releases.
 
 BETA_WEAK = [(-0.05, 0.3), (-0.02, 0.4), (-0.07, 0.1), (-0.01, 0.5), (-0.09, 0.2)]
 MU0 = np.array([50.0, 2.0])
@@ -14,12 +15,13 @@ SD_COMMON = [(3.0, 0.5)] * 5
 SEP_MEANS = [(35, 1.5), (50, 2.0), (65, 3.0), (30, 5.0), (80, 5.5)]
 SEP_SDS = [(2, 0.4), (3, 0.5), (4, 0.5), (2, 0.5), (5, 0.5)]
 
+# The figure codes are used in the original plot filenames.
 SETTINGS = {
     "S1":  {"figure": "9a", "code": 1, "target_mix": "balanced",   "param": "n_target", "levels": [50, 100, 200, 400, 800, 1600]},
     "S2a": {"figure": "9b", "code": 2, "target_mix": "balanced",   "param": "ell",      "levels": list(range(8))},
-    "S2b": {"figure": "9c", "code": 3, "target_mix": "unbalanced", "param": "ell",      "levels": list(range(8))},
+    "S2b": {"figure": "9c", "code": 3, "target_mix": "imbalanced", "param": "ell",      "levels": list(range(8))},
     "S3a": {"figure": "9d", "code": 4, "target_mix": "balanced",   "param": "gamma",    "levels": [0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]},
-    "S3b": {"figure": "9e", "code": 5, "target_mix": "unbalanced", "param": "gamma",    "levels": [0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]},
+    "S3b": {"figure": "9e", "code": 5, "target_mix": "imbalanced", "param": "gamma",    "levels": [0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]},
 }
 
 

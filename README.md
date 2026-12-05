@@ -1,6 +1,6 @@
 # Trans-KerKM
 
-Implementation for the paper **"Kernel-Weighted Survival Estimation via Cross-Domain Transfer"**. [[Paper]([URL])]
+Code for **Local Transfer Learning for Individualized Survival Prediction in Rare Cancers: A Pan-Cancer TCGA Study**.
 
 ---
 
@@ -22,7 +22,7 @@ The simulation pins its own versions in `Simulation/requirements.txt`.
 
 ## Demo
 
-We provide a self-contained demo that runs **one replicate** (single random seed, no Monte Carlo averaging) of Setting 2b (signal level sweep, imbalanced target mixture; Section 4 of the paper) on simulated data with a reduced parameter grid and fixed seed. The demo illustrates the method's inputs, core functions, and output format. Full details on the simplifications relative to the HPC experiments are documented in the script header.
+The demo illustrates Trans-KerKM with one simulated dataset and an imbalanced target mixture. It uses a fixed seed, subgroup-specific censoring and a reduced tuning grid.
 
 **Google Colab** (no setup required):
 
@@ -55,19 +55,19 @@ Target-Cox                    0.6108
 ---
 ## Simulation
 
-`Simulation/` reproduces Figure 9a–e (Section 4 of the paper).
+Section 5 presents the five simulation designs in Figure 8a–e. The [formal simulation code used for the manuscript](https://github.com/samohtaerg/Trans-KerKM/tree/7d4abf2c73d845fb37758ea0ceec38a59b385629) is archived on GitHub. The `Simulation/` directory contains the current implementation.
 
 ### Settings
 
-Every setting has five latent groups, n_source = 2000, an independent test set of 1000 patients, and 100 replicates. The source always contains the five groups in equal shares; the target and test samples are either *balanced* (equal shares) or *unbalanced* (shares 0.5, 0.2, 0.3, 0, 0).
+Every setting has five latent groups, n_source = 2000, an independent test set of 1000 patients, and 100 replicates. The source always contains the five groups in equal shares; the target and test samples are either *balanced* (equal shares) or *imbalanced* (shares 0.5, 0.2, 0.3, 0, 0).
 
 | Setting | Figure | Target/test mixture | Varied parameter | n_target |
 |---|---|---|---|---|
-| 1  | 9a | balanced   | target sample size, 50 to 1600 | varied |
-| 2a | 9b | balanced   | signal level ℓ = 0, …, 7 | 50 |
-| 2b | 9c | unbalanced | signal level ℓ = 0, …, 7 | 50 |
-| 3a | 9d | balanced   | feature separation γ = 0, 0.25, …, 2 | 50 |
-| 3b | 9e | unbalanced | feature separation γ = 0, 0.25, …, 2 | 50 |
+| 1  | 8a | balanced   | target sample size, 50 to 1600 | varied |
+| 2a | 8b | balanced   | signal level ℓ = 0, …, 7 | 50 |
+| 2b | 8c | imbalanced | signal level ℓ = 0, …, 7 | 50 |
+| 3a | 8d | balanced   | feature separation γ = 0, 0.25, …, 2 | 50 |
+| 3b | 8e | imbalanced | feature separation γ = 0, 0.25, …, 2 | 50 |
 
 Within group g, X ~ N(μ_g, diag(sd_g²)), the event time follows a Cox model with baseline hazard h0_g and coefficients β_g, and censoring is C ~ Exp(θ) with one θ for all groups, calibrated so that the balanced population has 10% expected censoring. Settings 1 and 3 use group means μ0 + γΔ_g with a common SD (Setting 1: γ = 0.25). Setting 2 uses fixed separated means with group-specific SDs, and the second coefficient of β_g grows with ℓ. All values are in `Simulation/settings.py`.
 
@@ -110,7 +110,7 @@ python Simulation/summarize.py --out results
 
 - `results/raw/<setting>/rep_<r>.json`: test C-index of each method, selected (σ, λ), θ and censoring rates, for every level.
 - `results/summary/`: `cindex_summary.csv` (mean, SD, Monte Carlo SE), `paired_differences.csv` (Trans-KerKM minus each competitor), `censoring.csv`, `selected_params.csv`.
-- `results/figures/fig9{a..e}_<setting>.pdf|png`: error bars are Monte Carlo standard errors.
+- `results/figures/fig9{a..e}_<setting>.pdf|png`: Figure 8 panels retain the original `fig9` filenames. Error bars are Monte Carlo standard errors.
 
 The code that produced the figures in the earlier version of the paper is kept under the git tag `original-simulation`.
 
