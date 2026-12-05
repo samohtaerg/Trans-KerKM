@@ -114,16 +114,24 @@ python Simulation/summarize.py --out results
 
 The code that produced the figures in the earlier version of the paper is kept under the git tag `original-simulation`.
 
-## TCGA 
+## TCGA
 
-### Data
+The main analysis uses 5,371 patients from BRCA, GBM, OV, UCEC, KIRC, HNSC, LGG, THCA and PRAD. Each draw selects `J` target cancers, samples 50 target patients and samples 20% of the remaining nine-cancer cohort as the source. The other patients from the selected cancers form the test set. The kernel methods use three-fold cross-validation on the target training sample.
 
-Download the clinical JSON files for the five cancer types (BRCA, OV, LUAD, GBM, UCEC) from the [GDC Data Portal](https://portal.gdc.cancer.gov/analysis_page?app=Projects) and place them under `Real Data Result/TCGA Dataset/Raw Data/`. The filenames include the download date (e.g., `clinical.project-tcga-brca.2025-07-25.json`); update the `FILE_MAPPING` dictionary in the `USER CONFIGURATION` block of `tcga_data_cleaning.py` to match your downloaded filenames before running.
+### Prepare the data
 
-### Preprocessing
+Download one clinical JSON export for each of the nine projects from the [GDC Data Portal](https://portal.gdc.cancer.gov/projects) into one directory. The manuscript used the March 5, 2026 exports, named, for example, `clinical.project-tcga-brca.2026-03-05.json`. From the repository root, run:
 
-Run `Real Data Result/TCGA Dataset/tcga_data_cleaning.py` on your local machine or HPC, which produces `combined_survival_final.json`. Edit the `USER CONFIGURATION` block at the top of the script (paths `RAW_DATA_PATH` and `SAVE_PATH`) before running.
+```bash
+python "Real Data Result/TCGA Dataset/tcga_data_cleaning.py" --raw-dir /path/to/clinical_exports --output tcga_nine.json
+```
 
-### Experiment
+The seven covariates are age, sex, total treatment entries and counts of chemotherapy, radiation, surgery and hormone-therapy entries from the first listed diagnosis. The five projects bundled in `Real Data Result/TCGA Dataset/` are an earlier example.
 
-Edit the `USER CONFIGURATION` block at the top of `Real Data Result/run_tcga.py`: set `OUTPUT_DIR` and `TCGA_FILE` to your local or HPC paths before running. Run `run_tcga.py` as a SLURM array job to reproduce all 100 seeds.
+### Run the analysis
+
+```bash
+python "Real Data Result/run_tcga.py" --data tcga_nine.json --j 9 --seed 0 --out results/tcga
+```
+
+Each run writes one JSON file with the four methods' overall, within-cancer and cancer-specific C-indices, test event counts and the selected tuning parameters. Within-cancer concordance pools comparable pairs from the same cancer. The manuscript uses draws with at least 20 test events. For each `J` from 1 to 9, the main analysis uses seeds 0–999 and the additional 100-draw comparison uses 34000–34099. On SLURM, `KERKM_K` and `SLURM_ARRAY_TASK_ID` supply the defaults for `--j` and `--seed`.

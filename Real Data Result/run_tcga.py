@@ -1,217 +1,128 @@
-# -*- coding: utf-8 -*-
-"""
-run_tcga.py
------------
-Trans-KerKM experiment on TCGA real data.
+"""Run one draw of the nine-cancer TCGA analysis."""
 
-The seed is read from $SLURM_ARRAY_TASK_ID (defaults to 1 for local runs).
-Run with seeds 0-99 via SLURM array job.
-
-Edit the USER CONFIGURATION block below before running.
-"""
+import argparse
+import json
+import os
+import random
+from itertools import combinations
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 import numpy as np
 import pandas as pd
-import time
-import os
-import json
-import sys
+from lifelines.utils import concordance_index
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
-from Trans_KerKM import kernel_weighted_transfer_km
-from Benchmarks.baselines import fit_cox_model
-
-# ============================================================
-# USER CONFIGURATION — edit these paths before running
-# ============================================================
-OUTPUT_DIR    = ""  # directory where result JSONs will be saved
-TCGA_FILE     = "/combined_survival_final.json"  # path to preprocessed TCGA data
-# ============================================================
+from tcga_models import FEATURES, predict_scores
 
 
-# =============================================================================
-# Data loading and splitting
-# =============================================================================
-
-def load_and_preprocess_tcga(df_tcga):
-    feature_cols = [
-        'age_at_index', 'gender_numeric', 'num_treatments',
-        'chemotherapy', 'radiation', 'surgery', 'hormone_therapy'
-    ]
-    X = df_tcga[feature_cols].values
-    Y = df_tcga['T'].values
-    delta = df_tcga['E'].values
-    print(f"Loaded TCGA: {X.shape[0]} samples, event rate {delta.mean():.3f}")
-    return X, Y, delta, feature_cols
+CANCERS = ("brca", "gbm", "ov", "ucec", "kirc", "hnsc", "lgg", "thca", "prad")
 
 
-def create_imbalanced_tcga_splits(df_tcga,
-                                  source_size=2000, target_size=50, test_size=1000,
-                                  random_state=20):
-    np.random.seed(random_state)
+def load_cohort(path):
+    data = pd.read_json(path)
+    cohort = data.loc[data["cancer_type"].isin(CANCERS), [*FEATURES, "T", "E", "cancer_type"]]
+    missing = set(CANCERS).difference(cohort["cancer_type"])
+    if missing:
+        raise ValueError(f"Input is missing TCGA projects: {', '.join(sorted(missing))}")
+    if not np.isfinite(cohort[[*FEATURES, "T", "E"]].to_numpy(dtype=float)).all():
+        raise ValueError("The analysis requires complete numeric covariates and outcomes.")
+    if (cohort["T"] <= 0).any():
+        raise ValueError("TCGA follow-up times must be positive.")
+    if not cohort["E"].isin([0, 1]).all():
+        raise ValueError("E must be 1 for an observed death and 0 for censoring.")
+    return cohort
 
-    target_cancers = ['brca', 'luad']
 
-    source_pool = df_tcga[~df_tcga['cancer_type'].isin(target_cancers)]
-    source_data = source_pool.sample(n=source_size, random_state=random_state)
+def split_cohort(cohort, j, seed):
+    cancers = random.Random(100000 * j + seed).choice(list(combinations(CANCERS, j)))
+    target_pool = cohort.loc[cohort["cancer_type"].isin(cancers)]
+    target = target_pool.sample(n=50, random_state=seed)
+    source_pool = cohort.drop(index=target.index)
+    source = source_pool.sample(n=round(0.20 * len(source_pool)), random_state=seed)
+    test = target_pool.drop(index=target.index.union(source.index), errors="ignore")
+    return cancers, source, target, test
 
-    target_test_pool = df_tcga[df_tcga['cancer_type'].isin(target_cancers)]
-    needed = target_size + test_size
-    if len(target_test_pool) < needed:
-        needed = len(target_test_pool)
-        target_size = min(target_size, needed // 2)
-        test_size = needed - target_size
 
-    target_test_subset = target_test_pool.sample(n=needed, random_state=random_state)
-    target_data = target_test_subset.iloc[:target_size]
-    test_data   = target_test_subset.iloc[target_size:target_size + test_size]
+def comparable_pairs(times, events):
+    """A death can be compared to later observations and same-day censorings."""
+    _, day, counts = np.unique(times, return_inverse=True, return_counts=True)
+    deaths = np.bincount(day[events == 1], minlength=len(counts))
+    later = len(times) - np.cumsum(counts)
+    return int(deaths @ (later + counts - deaths))
 
-    feature_cols = [
-        'age_at_index', 'gender_numeric', 'num_treatments',
-        'chemotherapy', 'radiation', 'surgery', 'hormone_therapy'
-    ]
 
-    def _split(df):
-        return df[feature_cols].values, df['T'].values, df['E'].values
+def score_draw(test, predictions):
+    times = test["T"].to_numpy()
+    events = test["E"].to_numpy()
+    groups = test["cancer_type"].to_numpy()
+    overall, within, by_cancer = {}, {}, {}
+    pair_total = 0
+    for cancer in np.unique(groups):
+        mask = groups == cancer
+        n_pairs = comparable_pairs(times[mask], events[mask])
+        pair_total += n_pairs
+        group_scores = {}
+        for method, score in predictions.items():
+            group_scores[method] = (
+                float(concordance_index(times[mask], score[mask], events[mask]))
+                if score is not None and n_pairs else None
+            )
+        by_cancer[cancer] = {
+            "n": int(mask.sum()), "events": int(events[mask].sum()),
+            "pairs": n_pairs, "c_index": group_scores,
+        }
 
-    X_source, Y_source, d_source = _split(source_data)
-    X_target, Y_target, d_target = _split(target_data)
-    X_test,   Y_test,   d_test   = _split(test_data)
+    all_pairs = comparable_pairs(times, events)
+    for method, score in predictions.items():
+        overall[method] = (
+            float(concordance_index(times, score, events))
+            if score is not None and all_pairs else None
+        )
+        within[method] = None
+        if score is not None and pair_total:
+            credit = sum(g["pairs"] * g["c_index"][method] for g in by_cancer.values() if g["pairs"])
+            within[method] = credit / pair_total
+    return overall, within, by_cancer
 
-    print(f"Source: {len(X_source)} samples (event rate {d_source.mean():.3f})")
-    print(f"Target: {len(X_target)} samples (event rate {d_target.mean():.3f})")
-    print(f"Test  : {len(X_test)} samples (event rate {d_test.mean():.3f})")
 
-    return {
-        'source': {'X': X_source, 'Y': Y_source, 'delta': d_source},
-        'target': {'X': X_target, 'Y': Y_target, 'delta': d_target},
-        'test':   {'X': X_test,   'Y': Y_test,   'delta': d_test},
-        'feature_names': feature_cols,
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data", type=Path, required=True, help="Processed TCGA clinical JSON")
+    parser.add_argument("--j", type=int, choices=range(1, 10),
+                        default=os.environ.get("KERKM_K", "9"), help="Number of target cancers")
+    parser.add_argument("--seed", type=int, default=os.environ.get("SLURM_ARRAY_TASK_ID", "0"),
+                        help="Draw index (defaults to the SLURM array index or 0)")
+    parser.add_argument("--out", type=Path, default=Path("results/tcga"), help="Output directory")
+    args = parser.parse_args()
+    if not 1 <= args.j <= 9 or not 0 <= args.seed < 2**32:
+        parser.error("Use J in 1..9 and a seed between 0 and 2**32 - 1.")
+
+    cancers, source, target, test = split_cohort(load_cohort(args.data), args.j, args.seed)
+    predictions, tuning = predict_scores(source, target, test, args.seed)
+    overall, within, by_cancer = score_draw(test, predictions)
+    if "Target-KerKM" in tuning:
+        tuning["Target-KerKM"].pop("lambda")  # Only the bandwidth is tuned.
+    transfer = tuning.get("Trans-KerKM")
+    if transfer is not None and np.isinf(transfer["lambda"]):
+        transfer["lambda"] = "infinity"
+
+    result = {
+        "J": args.j, "seed": args.seed, "target_cancers": cancers, "n_source": len(source),
+        "n_target": len(target), "n_test": len(test), "test_events": int(test["E"].sum()),
+        "eligible": bool(test["E"].sum() >= 20), "overall": overall, "within_cancer": within,
+        "by_cancer": by_cancer, "tuning": tuning,
     }
+    output = args.out / f"J{args.j}" / f"draw_{args.seed:04d}.json"
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(mode="w", encoding="utf-8", dir=output.parent, delete=False) as tmp:
+        scratch = Path(tmp.name)
+    try:
+        scratch.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+        scratch.replace(output)
+    finally:
+        scratch.unlink(missing_ok=True)
+    print(output)
 
-
-# =============================================================================
-# Experiment runner
-# =============================================================================
-
-def run_experiment_with_models_tcga(X_source, Y_source, delta_source,
-                                    X_target, Y_target, delta_target,
-                                    X_test, Y_test, delta_test,
-                                    sigma_grid, lambda_grid,
-                                    n_folds=3, feature_names=None,
-                                    apply_loo=True, random_state=None):
-    start_time = time.time()
-    results = {}
-
-    # Target-Cox
-    print("\nFitting Cox (Target Only)...")
-    _, c = fit_cox_model(X_target, Y_target, delta_target,
-                         X_test, Y_test, delta_test, feature_names)
-    results["Cox (Target Only)"] = c
-    print(f"C-index = {c:.4f}")
-
-    # Pool-Cox
-    print("\nFitting Cox (Naive Pooling)...")
-    X_combined = np.vstack([X_source, X_target])
-    Y_combined = np.concatenate([Y_source, Y_target])
-    d_combined = np.concatenate([delta_source, delta_target])
-    _, c = fit_cox_model(X_combined, Y_combined, d_combined,
-                         X_test, Y_test, delta_test, feature_names)
-    results["Cox (Naive Pooling)"] = c
-    print(f"C-index = {c:.4f}")
-
-    # Target-KerKM
-    print("\nFitting Kernel-weighted KM (Target Only)...")
-    X_empty = np.empty((0, X_target.shape[1]))
-    X_target_test = np.vstack([X_target, X_test])
-    Y_target_test = np.concatenate([Y_target, Y_test])
-    d_target_test = np.concatenate([delta_target, delta_test])
-    test_ratio = len(X_test) / len(X_target_test)
-
-    _, _, c = kernel_weighted_transfer_km(
-        X_empty, np.array([]), np.array([]),
-        X_target_test, Y_target_test, d_target_test,
-        sigma_grid=sigma_grid, lambda_grid=[1.0],
-        n_folds=n_folds, test_size=test_ratio,
-        apply_loo=apply_loo, random_state=random_state)
-    results["Kernel-weighted KM (Target Only)"] = c
-    print(f"C-index = {c:.4f}")
-
-    # Trans-KerKM
-    print("\nFitting Trans-KerKM (proposed)...")
-    _, _, c = kernel_weighted_transfer_km(
-        X_source, Y_source, delta_source,
-        X_target_test, Y_target_test, d_target_test,
-        sigma_grid=sigma_grid, lambda_grid=lambda_grid,
-        n_folds=n_folds, test_size=test_ratio,
-        apply_loo=apply_loo, random_state=random_state)
-    results["Feature-based KM (Transfer)"] = c
-    print(f"C-index = {c:.4f}")
-
-    print(f"\nTotal runtime: {time.time() - start_time:.2f}s")
-    return {'results': results}
-
-
-# =============================================================================
-# Main
-# =============================================================================
 
 if __name__ == "__main__":
-
-    task_id      = os.environ.get("SLURM_ARRAY_TASK_ID", "1")
-    random_state = int(task_id)
-
-    os.makedirs(OUTPUT_DIR, exist_ok=True)
-    output_file = os.path.join(OUTPUT_DIR, f'tcga_result_{task_id}.json')
-
-    if os.path.exists(output_file):
-        print(f"File {output_file} exists. Stopping.", flush=True)
-        sys.exit(0)
-
-    # Load data
-    try:
-        df_tcga = pd.read_json(TCGA_FILE)
-        X_all, Y_all, delta_all, feature_names = load_and_preprocess_tcga(df_tcga)
-    except FileNotFoundError:
-        print(f"ERROR: TCGA data file not found at {TCGA_FILE}")
-        sys.exit(1)
-    except Exception as e:
-        print(f"ERROR loading TCGA data: {e}")
-        sys.exit(1)
-
-    # Parameter grid (5x5 log-scale, matching paper)
-    sigma_grid  = np.logspace(np.log10(0.1), np.log10(1.0),  5).tolist()
-    lambda_grid = np.logspace(np.log10(1.0), np.log10(10.0), 5).tolist()
-
-    # Data splits
-    data_splits = create_imbalanced_tcga_splits(
-        df_tcga, source_size=2000, target_size=50, test_size=1000,
-        random_state=random_state)
-
-    X_source = data_splits['source']['X']
-    Y_source = data_splits['source']['Y']
-    d_source = data_splits['source']['delta']
-    X_target = data_splits['target']['X']
-    Y_target = data_splits['target']['Y']
-    d_target = data_splits['target']['delta']
-    X_test   = data_splits['test']['X']
-    Y_test   = data_splits['test']['Y']
-    d_test   = data_splits['test']['delta']
-
-    # Run experiment
-    experiment_results = run_experiment_with_models_tcga(
-        X_source, Y_source, d_source,
-        X_target, Y_target, d_target,
-        X_test,   Y_test,   d_test,
-        sigma_grid=sigma_grid, lambda_grid=lambda_grid,
-        n_folds=3, feature_names=feature_names,
-        apply_loo=True, random_state=random_state)
-
-    final_results = {k: float(v) for k, v in experiment_results['results'].items()
-                     if v is not None}
-
-    with open(output_file, 'w') as f:
-        json.dump(final_results, f, indent=4)
-
-    print(f"\nResults saved to {output_file}")
-    print("Experiment completed!")
+    main()
